@@ -1,0 +1,33 @@
+version: "3.9"
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/henriclinden/modbus-tcp2rtu:dev
+    restart: unless-stopped
+
+    # Map TCP port 5020 from container to host
+    ports:
+      - "5020:5020"
+
+    # Pass the host serial device into the container
+    # Change the left side to your actual device path if different
+    devices:
+      - "/dev/ttyUSB0:/dev/ttyUSB0"
+
+    # If you want to run as non-root and keep access to /dev/ttyUSB0,
+    # you can uncomment the following and adjust GID mapping as needed.
+    # On many distros the dialout group is GID 20, but this may vary.
+    # user: "10001:10001"
+    # group_add:
+    #   - "dialout"
+
+    # Override defaults if needed
+    command: [
+      "--tcp-bind","0.0.0.0:5020",
+      "--serial-port","/dev/ttyUSB0",
+      "--baud-rate","9600"
+    ]
+
