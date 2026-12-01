@@ -2,7 +2,7 @@
 
 # Modbus TCP to RTU Bridge
 
-This gateway acts as a transparent middleware that allows Modbus TCP Clients (Masters) to communicate with Modbus RTU Serverss (Slaves) over a network. It handles the translation between the two protocols by reframing the Protocol Data Unit (PDU) in real-time.
+This gateway allows a Modbus TCP client (master) to communicate with Modbus RTU servers (slaves). It translates between the protocols by reframing the Protocol Data Unit (PDU).
 
 ```text
        MODBUS TCP                                             MODBUS RTU
@@ -27,6 +27,12 @@ The gateway listens for incoming TCP connections. When a packet is received, it 
 - Reframing: It appends a 16-bit CRC (Cyclic Redundancy Check) to the end of the PDU.
 - Transmission: The resulting RTU frame is sent over the serial line to the physical hardware.
 
+The gateway processes requests sequentially and accepts one TCP connection at a time; additional connections are immediately closed. TCP transaction and unit IDs are preserved in responses. RTU responses are checked for a matching unit, function and CRC. RTU exceptions are forwarded unchanged.
+
+The gateway waits up to three seconds for a complete RTU response after writing the request to the serial driver. If no valid response arrives, it returns Modbus exception `0x0B` (gateway target device failed to respond). Serial I/O failures return `0x0A` (gateway path unavailable). RTU broadcasts (unit ID 0) are rejected with `0x0A` without being sent, because they have no response; reserved RTU unit IDs 248–255 are also rejected. Invalid MBAP headers close the connection; malformed known request layouts receive exception `0x03`.
+
+The serial line is checked for an idle RTU frame interval before each request, and unexpected buffered data is discarded. RTU has no transaction ID: a response that arrives late, after another request has been sent to the same unit and function, cannot always be distinguished from the new response.
+
 ## Build
 The bridge is written in Rust and compiled using Cargo.
 
@@ -35,7 +41,7 @@ The bridge is written in Rust and compiled using Cargo.
 This will build the bridge and the two test applications.
 
 ## Run Instructions
-You can start the bridge right away. The default properties will bind the TCP server to port 5020, use /dev/ttyUSB0 as the serial port, and 115200 as the baud rate.
+You can start the bridge right away. By default it binds to TCP port 5020 and uses `/dev/ttyUSB0` at 9600 baud, 8 data bits, no parity, one stop bit, and no flow control. The serial device must exist and be accessible.
 
     # Run with defaults
     cargo run --release --bin modbus-tcp2rtu
@@ -46,9 +52,15 @@ To get detailed information when running, change the log level using the RUST_LO
 
     RUST_LOG=debug cargo run --bin modbus-tcp2rtu
 
+Open firewall (example)
+
+    iptables -I INPUT -p tcp -m tcp --dport 5020 -j ACCEPT
+
 ## Tests
 
-A modbus RTU test server is in test_server.ps and a TCP test client is in test_client.rs. These can be used to verify that the modbus TCP-RTU bridge is working. Please note that settings, addresses, serial ports and others are all hardcoded in the test programs.
+Run `cargo test --all-targets` for automated gateway tests. On Unix they exercise TCP and a pseudo-terminal pair.
+
+A Modbus RTU test server is in `src/bin/test_server.rs` and a TCP test client is in `src/bin/test_client.rs`. Their settings, addresses, and serial ports are hardcoded; adjust them to match the pseudo-terminals created below before using them.
 
 ### Create a PTY pair:
 

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 clap = { version = "4.5.60", features = ["derive"] }
+crc = "3.4.0"
 tokio = { version = "1.49.0", features = ["full"] }
 tokio-modbus = { version = "0.17.0", features = ["server", "tcp", "tcp-server", "rtu", "rtu-server"] }
 tokio-serial = "5.4.5"

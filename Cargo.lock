@@ -386,6 +386,7 @@ name = "modbus-tcp2rtu"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "crc",
  "tokio",
  "tokio-modbus",
  "tokio-serial",
