@@ -38,7 +38,7 @@ The bridge is written in Rust and compiled using Cargo.
 
     cargo build
 
-This will build the bridge and the two test applications.
+This builds the bridge.
 
 ## Run Instructions
 You can start the bridge right away. By default it binds to TCP port 5020 and uses `/dev/ttyUSB0` at 9600 baud, 8 data bits, no parity, one stop bit, and no flow control. The serial device must exist and be accessible.
@@ -58,24 +58,4 @@ Open firewall (example)
 
 ## Tests
 
-Run `cargo test --all-targets` for automated gateway tests. On Unix they exercise TCP and a pseudo-terminal pair.
-
-A Modbus RTU test server is in `src/bin/test_server.rs` and a TCP test client is in `src/bin/test_client.rs`. Their settings, addresses, and serial ports are hardcoded; adjust them to match the pseudo-terminals created below before using them.
-
-### Create a PTY pair:
-
-    socat -d -d PTY,link=/tmp/ttyV0,raw,echo=0 PTY,link=/tmp/ttyV1,raw,echo=0
-
-Take note on the pty pair numbering.
-
-### Start the gateway
-
-    RUST_LOG=debug cargo run --bin modbus-tcp2rtu -- -s /dev/pts/3
-
-### Start the RTU server
-
-    cargo run --bin test_server
-
-### Start the TCP client
-
-    cargo run --bin test_client
+Run `cargo test --all-targets` for automated gateway tests. On Unix, the tests create their own pseudo-terminal pairs and TCP listeners; no `socat`, serial device, or manual setup is needed. They exercise a Modbus TCP client and RTU test server, as well as raw-frame and timeout handling.

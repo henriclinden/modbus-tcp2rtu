@@ -315,7 +315,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::future::{Ready, ready};
+    use tokio::sync::mpsc;
     use tokio::task::JoinHandle;
+    use tokio_modbus::{
+        ExceptionCode, Request, Response, SlaveRequest,
+        prelude::{Reader, Slave, tcp},
+        server::{Service, rtu},
+    };
+
+    struct TestRtuService {
+        requests: mpsc::UnboundedSender<(u8, Request<'static>)>,
+    }
+
+    impl Service for TestRtuService {
+        type Request = SlaveRequest<'static>;
+        type Response = Response;
+        type Exception = ExceptionCode;
+        type Future = Ready<Result<Self::Response, Self::Exception>>;
+
+        fn call(&self, req: Self::Request) -> Self::Future {
+            self.requests
+                .send((req.slave, req.request.clone()))
+                .unwrap();
+            ready(match req.request {
+                Request::ReadCoils(_, count) => {
+                    let mut coils = vec![false; usize::from(count)];
+                    if let Some(first) = coils.first_mut() {
+                        *first = true;
+                    }
+                    Ok(Response::ReadCoils(coils))
+                }
+                _ => Err(ExceptionCode::IllegalFunction),
+            })
+        }
+    }
 
     async fn start_gateway() -> (SocketAddr, SerialStream, JoinHandle<io::Result<()>>) {
         let (device, gateway) = SerialStream::pair().unwrap();
@@ -348,6 +382,58 @@ mod tests {
             .unwrap()
             .unwrap();
         data
+    }
+
+    #[tokio::test]
+    async fn modbus_client_and_rtu_server_exchange_requests() {
+        let (address, device, gateway_task) = start_gateway().await;
+        let (requests, mut received) = mpsc::unbounded_channel();
+        let server_task =
+            tokio::spawn(rtu::Server::new(device).serve_forever(TestRtuService { requests }));
+        let mut client = tcp::connect_slave(address, Slave(42)).await.unwrap();
+
+        let coils = timeout(Duration::from_secs(2), client.read_coils(10, 9))
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            coils,
+            [true, false, false, false, false, false, false, false, false]
+        );
+        let (unit, request) = received.recv().await.unwrap();
+        assert_eq!(unit, 42);
+        assert_eq!(request, Request::ReadCoils(10, 9));
+
+        let response = timeout(Duration::from_secs(2), client.read_holding_registers(0, 1))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(response, Err(ExceptionCode::IllegalFunction));
+        let (unit, request) = received.recv().await.unwrap();
+        assert_eq!(unit, 42);
+        assert_eq!(request, Request::ReadHoldingRegisters(0, 1));
+
+        server_task.abort();
+        gateway_task.abort();
+    }
+
+    #[tokio::test]
+    async fn modbus_client_receives_gateway_timeout_exception() {
+        let (address, mut device, gateway_task) = start_gateway().await;
+        let mut client = tcp::connect_slave(address, Slave(1)).await.unwrap();
+        let client_task = tokio::spawn(async move { client.read_coils(0, 1).await });
+        assert_eq!(
+            read_bytes(&mut device, 8).await,
+            rtu_frame(1, &[1, 0, 0, 0, 1])
+        );
+        let response = timeout(Duration::from_secs(4), client_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(response, Err(ExceptionCode::GatewayTargetDevice));
+        gateway_task.abort();
     }
 
     #[tokio::test]
